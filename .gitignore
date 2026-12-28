@@ -1,0 +1,6 @@
+# Local inference environment and model weights
+/.local/
+# Unpublished episode material and trial renders
+/experiments/002/local/
+__pycache__/
+.DS_Store

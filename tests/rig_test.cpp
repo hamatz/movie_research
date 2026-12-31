@@ -1,0 +1,82 @@
+// This test uses a blank surface and synthetic cues only.
+#include "native/actors/gesture.hpp"
+#include "native/actors/hand.hpp"
+#include "native/actors/look.hpp"
+#include "native/actors/speech.hpp"
+#include "native/camera/lens.hpp"
+#include <cassert>
+
+static bool near(double a, double b) {
+    return std::abs(a - b) < 1e-9;
+}
+
+template <typename Func> void mustReject(Func operation) {
+    bool raised = false;
+    try {
+        operation();
+    } catch (const std::runtime_error&) {
+        raised = true;
+    }
+    assert(raised);
+}
+
+int main() {
+    // Relative time, subframe lag between the two eyes and holds outside the keys.
+    std::ofstream("look.tsv") << "# synthetic\n0 0 0 0 0 1\n10 2 4 1 2 .5\n";
+    studio::EyeAction look("look.tsv");
+    assert(look.at(-.145).lid == 0 && look.at(99).lid == 1);
+    assert(near(look.at(5).lid, .5) && near(look.at(5).x, 1));
+    assert(look.at(5 - .145).lid < look.at(5).lid);
+    std::ofstream("beats.tsv") << "0 0 -1 3 0\n0 4 8 2 0\n2 4 -1 0 1\n";
+    studio::Gesture<2> gesture("beats.tsv");
+    assert(near(gesture.sample(2)[0], 4) && near(gesture.sample(3)[1], .5));
+    assert(near(gesture.sample(4)[0], 5) && near(gesture.sample(8)[0], 3));
+    assert(near(gesture.sample(9)[1], 1));
+
+    // The camera acts around its pivot. A subsequent actor transform must
+    // not leak to the camera or the next layer, even after an exception.
+    std::ofstream("lens.tsv") << "0 1 5 6\n8 2 5 6\n";
+    studio::Camera camera("lens.tsv");
+    auto* surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 40, 40);
+    auto* c = cairo_create(surface);
+    camera.at(4).apply(c);
+    auto position = [&](double x, double y) {
+        cairo_user_to_device(c, &x, &y);
+        return std::pair{x, y};
+    };
+    assert(position(5, 6) == std::make_pair(5., 6.));
+    const auto background = position(7, 8);
+    assert(background == std::make_pair(8., 9.));
+    mustReject([&] {
+        studio::Layer performer(c);
+        cairo_translate(c, 10, 11);
+        assert(position(7, 8) != background);
+        throw std::runtime_error("retake");
+    });
+    assert(position(7, 8) == background);
+    mustReject([&] { studio::Lens{0, 0, 0}.apply(c); });
+    // Registration follows the head before a jaw or lip transform.
+    std::ofstream("teeth.tsv") << "0 2 1 .4 33 -.02 0\n";
+    setenv("STUDIO_TEETH", "teeth.tsv", 1);
+    arch::Maxilla teeth(c, 0);
+    cairo_translate(c, 2, 5);
+    assert(near(teeth.head.xx, 1.5) && near(teeth.head.x0, -2.5));
+    assert(teeth.bow(1, 0, 0) == 0 && teeth.bow(1, .3, 0) > teeth.bow(1, .3, 1));
+    cairo_destroy(c);
+    cairo_surface_destroy(surface);
+
+    // No absolute episode frames required by the shared hand rig.
+    std::ofstream("hand.tsv") << "0 2 1 0 0 0 0 0 0 0 0\n4 6 1 0 0 0 1 1 1 1 1\n";
+    Script hand("hand.tsv");
+    Pose far(hand.at(2)), close(hand.at(2), true);
+    assert(near(far.k.v[5], .5) && !far.close && close.close);
+
+    for (auto* data : {"", "1 2\n", "0 4\n0 8\n", "0 nan\n"}) {
+        std::ofstream("bad.tsv") << data;
+        mustReject([] { studio::Track<1> track("bad.tsv"); });
+    }
+    std::ofstream("bad.tsv") << "0 4 3 1\n";
+    mustReject([] { studio::Gesture<1> movement("bad.tsv"); });
+    std::ofstream("bad.tsv") << "0 0 1 1.1 0 .8\n";
+    mustReject([] { studio::EyeAction("bad.tsv").at(0); });
+}

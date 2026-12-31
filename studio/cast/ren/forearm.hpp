@@ -1,0 +1,52 @@
+#pragma once
+void forearm(C* c, const Pose& z) {
+    Pt d = unit(-z.k.v[4] * degree), v = {-d.y, d.x};
+    auto p = z.project({0, 885, height(0, 885, -1)}), q = z.project({803, 940, height(803, 940, 3)});
+    Pt low = z.project({407, 1136, 0}), mid = (p + low) * .5, arm = mid - d * 795;
+    auto a = arm - v * 142, b = arm + v * 138;
+    Pt t = unit(-.594 + z.turn);
+    auto top = [&] {
+        move(c, a);
+        bez(c, a + d * 347 + v * 17, p - t * 87 - v * 1, p);
+        bez(c, p + t * 28, p + t * 72 + v * 3, z.project({135, 817, 15}));
+    };
+    cairo_save(c);
+    top();
+    line(c, z.project({803, 781, 45}));
+    line(c, z.project({796, 897, 28}));
+    line(c, q);
+    bez(c, q - t * 53, low + t * 36, low);
+    bez(c, low - d * 143 + v * 2, b + d * 418 + v * 12, b);
+    cairo_close_path(c);
+    auto color = cairo_pattern_create_linear(p.x, p.y, low.x, low.y);
+    stop(color, 0, 0xd2947b);
+    stop(color, .21, 0xc08575);
+    stop(color, .63, 0xaf7971);
+    stop(color, 1, 0x9f6f6d);
+    cairo_set_source(c, color);
+    cairo_fill_preserve(c);
+    cairo_pattern_destroy(color);
+    cairo_new_path(c);
+    move(c, q);
+    bez(c, q - t * 53, low + t * 36, low);
+    bez(c, low - d * 143 + v * 2, b + d * 418 + v * 12, b);
+    stroke(c, 0x874d4a, 1.5, .79);
+    move(c, a);
+    bez(c, a + d * 347 + v * 17, p - t * 87 - v * 1, p);
+    bez(c, p - t * 144 + v * 23, a + d * 264 + v * 29, a + v * 12);
+    cairo_close_path(c);
+    rgba(c, 0xffc785, .89);
+    cairo_fill(c);
+    move(c, a);
+    bez(c, a + d * 347 + v * 17, p - t * 87 - v * 1, p);
+    stroke(c, 0xffe0ab, 2.6, .99);
+    move(c, mid - d * 161 - v * 26);
+    bez(c, mid - d * 102 - v * 50, mid + d * 9 - v * 52, mid + d * 88 - v * 40);
+    stroke(c, 0x975854, .98, .24);
+    move(c, b);
+    bez(c, b + d * 427 + v * 11, low - d * 134 - v * 7, low);
+    bez(c, low - d * 167 - v * 34, b + d * 312 - v * 14, b - v * 33);
+    rgba(c, 0x653e50, .24);
+    cairo_fill(c);
+    cairo_restore(c);
+}

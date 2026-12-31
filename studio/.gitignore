@@ -1,0 +1,10 @@
+# Keep this directory source-only. Assets and renders live in the private project.
+*
+!*/
+!*.py
+!*.hpp
+!*.cpp
+!*.md
+!.clang-format
+!.gitignore
+__pycache__/

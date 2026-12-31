@@ -1,0 +1,83 @@
+# 第37話の制作コード
+
+第17版を再現する基準を保ちつつ、芝居とカメラを別々に試せる。たとえば、カット19で葵が相手を探る目線を、カット23の構図と台詞のままで試写できる。
+
+## まず試す
+
+リポジトリのルートから実行する。確認した環境は macOS、Python 3.11、Clang の C++20、Cairo 1.18、pkg-config、FFmpeg と ffprobe。Python は標準ライブラリのみ。初回とソースを変えたときは必要な描画プログラムを自動ビルドする。
+
+```sh
+project=experiments/002/local/production
+python3 -m studio list
+python3 -m studio library
+python3 -m studio check --shot 15
+python3 -m studio render "$project/renders/23-original.mp4" --shot 23
+python3 -m studio render "$project/renders/23-search.mp4" --shot 23 --gaze search
+python3 -m studio render "$project/renders/23-camera.mp4" --shot 23 --camera contact
+```
+
+`list` はカット順、`library` は動きの名前と採用先で引ける。カット番号は1始まり、フレームは0始まり。範囲の終端は含まない。試写の指定はその実行だけに効く。同名の出力は保護される。単独試写は該当範囲の音声をAACで切り出し、全編用のフェードと字幕は省く。
+
+## 演技を増やす
+
+1. 比べたいカットを一つ選ぶ。たとえばカット15のまばたきを少し遅らせる。
+2. 次のコマンドで採用済みの動きから独立したコピーを作る。
+
+   ```sh
+   python3 -m studio fork --shot 15 --gaze hesitation
+   ```
+3. 表示された `aoi/actions/hesitation.tsv` を編集する。閉じ始めから開き終わりまでのキーを同じコマ数だけ後ろへ動かせば、閉じる速さを保ったまま間を変えられる。先頭を0に保ち、キーの順番は入れ替えない。
+4. 一度に一つの要素を比べる。カメラにも同じ操作が使える。
+
+   ```sh
+   python3 -m studio render "$project/renders/15-hesitation.mp4" --shot 15 --gaze hesitation
+   python3 -m studio fork --shot 15 --camera hold-long
+   ```
+5. 採用するときは素材側の `shots.json` で、該当カットの `gaze` または `camera` に新しい相対パスを指定する。別のカットで使うときも同じファイルを指定できる。共有中の動きを直接編集すると全採用先に効くため、個別の演出は複製してから変える。
+
+| 動き | 対応カット | 1行の読み方 |
+| --- | --- | --- |
+| 葵の視線 | 15、19、23 | ローカルのコマ、視線X・Y、閉眼率、眉、反射光。閉眼率と反射光は0〜1 |
+| 蓮の視線 | 4、24、35 | 開始、頂点、戻り、上まぶた、下まぶた、眉、瞳X・Y。各行の変化を重ねる。戻りが `-1` なら保持 |
+| カメラ | 3、4、8、10、12〜15、19、23、24、31、35、36 | ローカルのコマ、倍率、基準点X・Y。原画幅1672の座標を使う。キー1個で固定撮影 |
+
+葵と蓮では描き方が違うので、目の演技は同じ役の対応カット間で使う。アクションはカットの先頭から再生し、長い動きはカットの終わりで切り、短い動きは末尾の状態を保つ。板絵の構図や目の見え方に合わせて調整する。顔を伏せるなど原画で演じている部分は、演技ファイルで全面的に置換しない。
+
+## 修正する場所
+
+| 気づいたこと | 育てる場所 | 確認する範囲 |
+| --- | --- | --- |
+| まばたきの間、寄り始め、誰を見ているか | 素材側の `aoi/actions`、`ren/actions`、`camera` | `library` に出る採用カット |
+| 目の輪郭、蓮の顎の支点、役固有の線 | [cast](cast)、[葵の目](cast/aoi/eyes.hpp)、[蓮の会話](cast/ren/dialogue.hpp) | 同じ役と画角を使うカット |
+| 歯の中心、指の関節、補間、レイヤーの復元 | [共通の演技処理](native/actors)、[カメラ](native/camera/lens.hpp)、[時間補間](native/core/track.hpp) | 素材なしのテストと全編 |
+| 台詞の入り、波、光、人物の組み合わせ | [第37話の演出](episodes/ch37)、[描画担当の割り当て](episodes/ch37/edit.py) | 対象カットとその前後 |
+
+人物を動かす変換は `studio::Layer` の内側に閉じる。背景と人物の両方を動かしたいときだけ、場面全体にカメラをかける。歯列の中心は口の開きに先立って顔の座標で記録する。冒頭の腕と後半の寄りは同じ右手の関節を使う。カット34では原画の端を再現するため、直前の1コマを描いてから出力を始める。
+
+この構成は人が気づいた改善をコードと動きに残す。モデルの自動学習は行わない。現時点の編集は第37話の60カットに対応し、手、口、波や光の一部には本編の時刻や原画固有の座標が残る。新しい原画には目や顎の位置合わせが必要になる。
+
+## 全編の検証と出力
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 -m studio check
+python3 -m studio render "$project/renders/rebuild.mp4" --reference "$project/reference.sha256"
+python3 -m studio.verify experiments/002/local/actors/glance/umikyu-37-v17.mp4 "$project/renders/rebuild.mp4"
+```
+
+- `check` は第17版の旧描画プログラムから移行前に採取した、圧縮前の1280×720、BGR0の画面を基準にする。ローカルの `reference.sha256` がある場合は最初に違ったコマを特定できる。Gitには[カットごとに集約したハッシュ](episodes/ch37/approved.py)だけを置いている。各コマのSHA-256をバイナリで順に連結して再度SHA-256を取る。Cairoやコンパイラの違いでも結果が変わり得る。
+- `render` は全編なら24fps、4,734コマ、197.25秒。全コマを原画から描き、音声と字幕はコピーする。`--reference` を付けると、カット単位の別テイクを含めて差が出た時点で止まり、途中結果を完成品として残さない。演出を意図的に変えるときは外す。
+- `studio.verify` はMP4の時刻、音声、字幕と表示時刻、初期オフ設定を照合し、再圧縮後の映像のSSIMを表示する。第17版とは圧縮工程が異なるため、MP4ファイルのバイト列には差が出る。
+- 新しい演技を採用したら `python3 -m studio record "$project/next.sha256"` で次の比較基準を別名で残せる。`python3 -m studio check --reference "$project/next.sha256"` でその版と比較する。元の基準は保持する。
+
+## Gitと素材の境界
+
+Gitで追うのは `studio/` の制作コード、初期の数値設定、照合用のハッシュ、制作手順と `tests/` のテスト。原画、台詞を含む表、音声、字幕、試写、ビルド結果は、このプロジェクトではGit管理外の `experiments/002/local/production/` に置く。別のMacに移す場合は素材フォルダも別途保管して移す。`.build/` と `renders/` は再作成できる。任意の場所を使う場合は `python3 -m studio --project /path/to/production list` のように指定する。
+
+既存の素材フォルダがあれば通常の制作はそこだけを参照する。旧版の作業フォルダやビルド済みバイナリは不要。旧環境の素材から初めて取り込む場合に限り、次を使う。
+
+```sh
+python3 -m studio --project experiments/002/local/new-project prepare --source experiments/002/local
+```
+
+取り込みは旧環境の原画・演技表をコピーし、当時の数値設定を初期ファイルに展開する。第17版MP4からは音声と字幕だけを取り出す。既存フォルダには上書きしない。未公開素材が含まれるので、Gitとは別に素材フォルダをバックアップしておく。

@@ -1,0 +1,144 @@
+"""Media-free tests. Run from the repository root with unittest discovery."""
+
+import json
+import os
+import shlex
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from studio.episodes.ch37.calibration import EYES, LENSES, REN_EYES
+from studio.episodes.ch37.edit import FRAMES, SHOTS, renderer
+from studio.episodes.ch37.prepare import prepare
+from studio.library import fork_take, inventory
+from studio.project import STUDIO, load_shots, select
+from studio.render import encoder_args, new_file, read_reference
+
+
+class ProductionTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.rows = []
+        for i in range(1, SHOTS + 1):
+            item = {
+                "id": i,
+                "label": "test",
+                "start": i - 1,
+                "end": FRAMES if i == SHOTS else i,
+            }
+            if i in EYES:
+                item["gaze"] = f"aoi/actions/{EYES[i]}.tsv"
+            if i in REN_EYES:
+                item["gaze"] = f"ren/actions/{REN_EYES[i][0]}.tsv"
+            if i in LENSES:
+                item["camera"] = f"camera/{LENSES[i][0]}.tsv"
+            self.rows.append(item)
+        self.manifest = self.root / "shots.json"
+        self.manifest.write_text(json.dumps(self.rows))
+
+    def test_shot_boundaries(self):
+        for key, value in (("start", 8), ("start", 10), ("id", 0), ("end", 9)):
+            rows = [r.copy() for r in self.rows]
+            rows[9][key] = value
+            self.manifest.write_text(json.dumps(rows))
+            with self.assertRaises(ValueError):
+                load_shots(self.root)
+
+    def test_audition_is_local_and_does_not_mutate_accepted_edit(self):
+        shots = load_shots(self.root)
+        original = self.manifest.read_bytes()
+        (take,) = select(shots, 15, "search", "answer")
+        self.assertEqual(take.gaze, "aoi/actions/search.tsv")
+        self.assertEqual(take.camera, "camera/answer.tsv")
+        self.assertEqual(shots[14].gaze, "aoi/actions/recognition.tsv")
+        self.assertEqual(self.manifest.read_bytes(), original)
+        self.assertEqual(select(shots, 24, "call")[0].gaze, "ren/actions/call.tsv")
+        with self.assertRaises(ValueError):
+            take.environment(self.root)
+        for filename in (take.gaze, take.camera):
+            (self.root / filename).parent.mkdir(parents=True)
+            (self.root / filename).touch()
+        self.assertEqual(take.environment(self.root)["STUDIO_START"], str(take.start))
+
+    def test_new_moves_stay_independent_until_assigned(self):
+        shots = load_shots(self.root)
+        shot = shots[14]
+        source = self.root / shot.gaze
+        source.parent.mkdir(parents=True)
+        source.write_text("0 0 0 0 0 1\n")
+        copy = fork_take(self.root, shot, gaze="hesitation")
+        self.assertEqual(copy.read_bytes(), source.read_bytes())
+        copy.write_text("0 0 0 0.5 0 1\n")
+        self.assertNotEqual(copy.read_bytes(), source.read_bytes())
+        usage = dict(inventory(self.root, shots))
+        self.assertEqual(usage[shot.gaze], [15])
+        self.assertEqual(usage["aoi/actions/hesitation.tsv"], [])
+        with self.assertRaises(FileExistsError):
+            fork_take(self.root, shot, gaze="hesitation")
+
+    def test_reject_wrong_performer_or_unsupported_take(self):
+        shots = load_shots(self.root)
+        for args in [(None, "search"), (1, "call"), (15, "../call"), (0,), (61,)]:
+            with self.assertRaises(ValueError):
+                select(shots, *args)
+        self.rows[14]["gaze"] = "ren/actions/call.tsv"
+        self.manifest.write_text(json.dumps(self.rows))
+        with self.assertRaises(ValueError):
+            load_shots(self.root)
+
+    def test_no_video_fallback_and_all_renderers_exist(self):
+        shots = load_shots(self.root)
+        for shot in shots:
+            source = STUDIO / "episodes/ch37" / (renderer(shot.id).name + ".cpp")
+            self.assertTrue(source.is_file())
+        cmd = encoder_args(self.root, shots, self.root / "out.mp4")
+        self.assertEqual(
+            [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"],
+            ["0:v", "1:a:0", "1:s:0"],
+        )
+        self.assertEqual(cmd[cmd.index("-i") + 1], "-")
+        self.assertEqual(cmd[cmd.index("-c:a") + 1], "copy")
+        self.assertNotIn("1:s:0", encoder_args(self.root, [shots[0]], Path("one.mp4")))
+
+    def test_existing_project_and_outputs_are_protected(self):
+        with self.assertRaises(FileExistsError):
+            prepare(self.root, self.root)
+        target = self.root / "take.mp4"
+        with self.assertRaises(RuntimeError), new_file(target) as staging:
+            staging.write_bytes(b"incomplete")
+            raise RuntimeError()
+        self.assertFalse(target.exists())
+        with new_file(target) as staging:
+            staging.write_bytes(b"approved")
+        with self.assertRaises(FileExistsError), new_file(target):
+            self.fail()
+        self.assertEqual(target.read_bytes(), b"approved")
+        with self.assertRaises(ValueError):
+            read_reference(target)
+
+    def test_actor_and_camera_math(self):
+        libs = shlex.split(
+            subprocess.check_output(
+                ["pkg-config", "--cflags", "--libs", "cairo"], text=True
+            )
+        )
+        source = Path(__file__).resolve().with_name("rig_test.cpp")
+        exe = self.root / "rig_test"
+        subprocess.run(
+            [
+                os.environ.get("CXX", "clang++"),
+                "-std=c++20",
+                "-Wall",
+                "-I",
+                STUDIO,
+                source,
+                *libs,
+                "-o",
+                exe,
+            ],
+            check=True,
+        )
+        subprocess.run([exe], cwd=self.root, check=True)

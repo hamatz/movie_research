@@ -85,10 +85,10 @@ void iris(C* c, auto& d, Gem p) {
 // at each canthus keeps the lashes attached. The meeting line is below centre.
 struct Rim {
     bool r;
-    double f, side, x0, x1, high, low;
-    Rim(bool right, double amount)
+    double f, side, x0, x1, high, low, cheek;
+    Rim(bool right, double amount, double cheekLift)
         : r(right), f(amount), side(r ? -1. : 1.), x0(r ? -112. : -88.), x1(r ? 75. : 68.),
-          high(r ? 10.8 : .4), low(r ? -6.3 : -2.6) {}
+          high(r ? 10.8 : .4), low(r ? -6.3 : -2.6), cheek(cheekLift) {}
     double x(double u) const { return x0 + (x1 - x0) * u; }
     double lid(double u) const {
         double top = r ? bez(high, -52., -72., low, u) : bez(high, -68., -58.8, low, u);
@@ -104,7 +104,10 @@ struct Rim {
                          ? bez(high, base - 1, base + 4, base, u / pivot)
                          : bez(base, base - 1., base - 6., low, pow((u - pivot) / (1. - pivot), 1.78));
         double shut = bez(high + 8., 55., 53., low + 24., u);
-        return mix(bot, shut, .54 * f + .46 * pow(f, 3.));
+        // A tentative smile raises the lower lid before the upper lid blinks.
+        // The corners stay attached and both lids meet on the usual closed arc.
+        double lift = cheek * (r ? 6.2 : 7.1) * sin(TAU * .5 * u) * (1. - f);
+        return mix(bot - lift, shut, .54 * f + .46 * pow(f, 3.));
     }
     double ink(double u) const {
         double d = .50 + .50 * pow(std::max(0., 1. - u), .48);
@@ -430,7 +433,7 @@ void brow(C* c, auto& d, bool r, double lift) {
 }
 template <class Portrait>
 void play(C* c, Portrait& d, const studio::EyeAction& action, const std::vector<studio::Pair>& sockets,
-          int frame, int k) {
+          int frame, int k, double cheek = 0) {
     Pose q = action.at(frame);
     if (std::abs(q.x) > 27 || std::abs(q.y) > 19)
         throw std::runtime_error("Gaze outside calibrated socket");
@@ -443,7 +446,7 @@ void play(C* c, Portrait& d, const studio::EyeAction& action, const std::vector<
         cairo_translate(c, e.x, e.y);
         cairo_rotate(c, e.roll);
         if (!k)
-            openEye(c, d, p, Rim(side, level));
+            openEye(c, d, p, Rim(side, level, cheek));
         else
             leanEye(c, d, p, k);
         cairo_restore(c);

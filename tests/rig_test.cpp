@@ -27,6 +27,20 @@ int main() {
     assert(look.at(-.145).lid == 0 && look.at(99).lid == 1);
     assert(near(look.at(5).lid, .5) && near(look.at(5).x, 1));
     assert(look.at(5 - .145).lid < look.at(5).lid);
+    assert(look.reaction(5).weight == 0);
+    // A single take can have differently spaced eye and silent jaw keys.
+    std::ofstream("answer.tsv") << "0 0 0 0 0 1\n10 2 4 1 2 .5\n[face]\n"
+                                << "# smile part jaw cheek weight\n"
+                                << "0 0 0 0 0 0\n4 1 .5 .25 .8 1\n6 0 0 .7 0 1\n";
+    studio::EyeAction reply("answer.tsv");
+    assert(near(reply.at(5).lid, .5));
+    assert(near(reply.reaction(2).smile, .5));
+    assert(near(reply.reaction(6).part, 0) && near(reply.reaction(6).jaw, .7));
+    assert(near(reply.reaction(4).cheek, .8));
+    for (const auto* line : {"[unknown]\n", "[face]\n", "[face]\n0 1.1 0 0 0 1\n"}) {
+        std::ofstream("invalid.tsv") << "0 0 0 0 0 1\n" << line;
+        mustReject([] { studio::EyeAction("invalid.tsv").reaction(0); });
+    }
     std::ofstream("beats.tsv") << "0 0 -1 3 0\n0 4 8 2 0\n2 4 -1 0 1\n";
     studio::Gesture<2> gesture("beats.tsv");
     assert(near(gesture.sample(2)[0], 4) && near(gesture.sample(3)[1], .5));

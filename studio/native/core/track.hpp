@@ -20,6 +20,17 @@ template <size_t N> class Track {
         std::ifstream file(path);
         if (!file)
             throw std::runtime_error("Missing motion: " + path);
+        read(file, path, nullptr);
+    }
+
+    // Optionally stop at a named section. Every section has its own clock
+    // and key spacing, so a mouth can start or stop between eye exposures.
+    Track(std::istream& file, const std::string& label, std::string* nextSection = nullptr) {
+        read(file, label, nextSection);
+    }
+
+  private:
+    void read(std::istream& file, const std::string& path, std::string* nextSection) {
         std::string line;
         for (int i = 1; std::getline(file, line); ++i) {
             auto error = [&] {
@@ -29,6 +40,11 @@ template <size_t N> class Track {
             row >> std::ws;
             if (row.eof() || row.peek() == '#')
                 continue;
+            if (nextSection && row.peek() == '[') {
+                if (!(row >> *nextSection))
+                    error();
+                break;
+            }
             Key key{};
             if (!(row >> key.frame))
                 error();
@@ -43,6 +59,7 @@ template <size_t N> class Track {
             throw std::runtime_error("Empty motion: " + path);
     }
 
+  public:
     Values sample(double frame) const {
         auto next = std::lower_bound(keys.begin(), keys.end(), frame,
                                      [](const Key& k, double t) { return k.frame < t; });

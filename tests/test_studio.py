@@ -12,7 +12,7 @@ from studio.episodes.ch37.calibration import EYES, LENSES, REN_EYES
 from studio.episodes.ch37.edit import FRAMES, SHOTS, renderer
 from studio.episodes.ch37.prepare import prepare
 from studio.library import fork_take, inventory
-from studio.project import STUDIO, load_shots, select
+from studio.project import STUDIO, apply_edit, load_shots, select
 from studio.render import encoder_args, new_file, read_reference
 
 
@@ -62,6 +62,29 @@ class ProductionTests(unittest.TestCase):
             (self.root / filename).parent.mkdir(parents=True)
             (self.root / filename).touch()
         self.assertEqual(take.environment(self.root)["STUDIO_START"], str(take.start))
+
+    def test_edition_only_changes_the_selected_action(self):
+        shots = load_shots(self.root)
+        edits = self.root / "edits"
+        edits.mkdir()
+        path = edits / "test.json"
+        path.write_text('{"15": {"gaze": "hesitation"}}')
+        changed = apply_edit(self.root, shots, "test")
+        self.assertEqual(changed[14].gaze, "aoi/actions/hesitation.tsv")
+        self.assertEqual(changed[14].camera, shots[14].camera)
+        self.assertEqual([s.id for s, t in zip(shots, changed) if s != t], [15])
+        self.assertEqual(load_shots(self.root), shots)
+        with self.assertRaises(ValueError):
+            apply_edit(self.root, shots, "../test")
+        for bad in [
+            {"15": {"start": 2}},
+            {"61": {"gaze": "test"}},
+            {"4": {"gaze": "../test"}},
+            {"3": {"gaze": "test"}},
+        ]:
+            path.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                apply_edit(self.root, shots, "test")
 
     def test_new_moves_stay_independent_until_assigned(self):
         shots = load_shots(self.root)

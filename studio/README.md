@@ -33,7 +33,34 @@ python3 -m studio render "$project/renders/23-camera.mp4" --shot 23 --camera con
    python3 -m studio render "$project/renders/15-hesitation.mp4" --shot 15 --gaze hesitation
    python3 -m studio fork --shot 15 --camera hold-long
    ```
-5. 採用するときは素材側の `shots.json` で、該当カットの `gaze` または `camera` に新しい相対パスを指定する。別のカットで使うときも同じファイルを指定できる。共有中の動きを直接編集すると全採用先に効くため、個別の演出は複製してから変える。
+5. 採用テイクは版ごとに素材側の `edits/版名.json` に残せる。たとえば `{"15": {"gaze": "almost"}}` で、カット15の演技だけを差し替える。カメラも `"camera": "hold-long"` のように指定できる。指定しなかった箇所は `shots.json` のままになる。共有中の動きを直接編集すると全採用先に効くため、個別の演出は複製してから変える。
+
+### 第18版の試写と再現
+
+```sh
+python3 -m studio --edit v18 library
+python3 -m studio --edit v18 render "$project/renders/15-v18.mp4" --shot 15
+python3 -m studio --edit v18 check --reference "$project/renders/v18/reference.sha256"
+python3 -m studio --edit v18 render "$project/renders/rebuild-v18.mp4"
+```
+
+`--edit` を外すと元の第17版に戻る。第18版の差はローカルの `edits/v18.json` と `aoi/actions/almost.tsv` にある。第18版からさらに試すときは `python3 -m studio --edit v18 fork --shot 15 --gaze next` のように複製する。配布用の試写では第17版の変更箇所以外の圧縮済み映像を保持した。上のコマンドで全編を新規に書き出すと圧縮による差が生じ得る。
+
+### 無言の反応を加える
+
+葵の視線ファイルの末尾に任意の `[face]` セクションを置ける。口角、唇の開き、顎の下がり、頬による下まぶたの持ち上がり、原画に重ねる強さを、それぞれ0〜1で指定する。眼球とは別のコマにキーを置けるので、唇が閉じたあとで顎が戻る演技も作れる。
+
+```text
+[face]
+# frame smile part jaw cheek weight
+0   0     0    0   0    0
+8   .6    0   .1  .6    1
+14  .1   .7   .8  .1    1
+19  0     0   .4   0    1
+24  0     0    0   0    0
+```
+
+現在このセクションを使うのはカット15の正面、ローカル0〜45コマ。首を傾ける前に強さを0に戻す。台詞のあるカット19・23では視線だけを読み、声に合わせた口の動きを優先する。別の無言カットに導入する場合は、[葵の演技](cast/aoi/unspoken.hpp)に原画の口の位置、向きと半幅を渡し、歯列の登録も確認する。
 
 | 動き | 対応カット | 1行の読み方 |
 | --- | --- | --- |

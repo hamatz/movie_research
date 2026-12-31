@@ -93,6 +93,31 @@ def load_shots(root: Path) -> list[Shot]:
     return shots
 
 
+def apply_edit(root: Path, shots: list[Shot], name: str) -> list[Shot]:
+    """Keep the approved edit intact and share the same art, sound and timing."""
+    if not re.fullmatch(r"[\w-]+", name):
+        raise ValueError("編集名には拡張子を付けないでください")
+    changes = json.loads(
+        (root / "edits" / (name + ".json")).read_text(encoding="utf-8")
+    )
+    if not isinstance(changes, dict):
+        raise TypeError("カット番号ごとに演技やカメラを指定してください")
+    result = shots.copy()
+    for key, moves in changes.items():
+        if (
+            not re.fullmatch(r"[1-9][0-9]*", key)
+            or int(key) > len(shots)
+            or not isinstance(moves, dict)
+            or not moves
+            or set(moves) - {"gaze", "camera"}
+            or not all(isinstance(v, str) and v for v in moves.values())
+        ):
+            raise ValueError(f"編集指定を確認してください {name} カット {key}")
+        i = int(key) - 1
+        result[i] = shots[i].with_take(**moves)
+    return result
+
+
 def select(shots: list[Shot], number=None, gaze=None, camera=None) -> list[Shot]:
     if number is None:
         if gaze or camera:

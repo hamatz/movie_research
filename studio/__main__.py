@@ -10,7 +10,7 @@ from .build import build
 from .episodes.ch37.approved import APPROVED
 from .episodes.ch37.edit import renderer
 from .library import fork_take, inventory
-from .project import DEFAULT_PROJECT, LOCAL, load_shots, select
+from .project import DEFAULT_PROJECT, LOCAL, apply_edit, load_shots, select
 from .render import draw, encode, new_file, read_reference
 
 
@@ -19,6 +19,7 @@ def parser():
     cli.add_argument(
         "--project", type=Path, default=DEFAULT_PROJECT, help="素材フォルダ"
     )
+    cli.add_argument("--edit", help="採用テイクを指定する編集名（edits/ 内）")
     commands = cli.add_subparsers(dest="command", required=True)
     init = commands.add_parser("prepare", help="第17版の素材を新しいフォルダに取り込む")
     init.add_argument("--source", type=Path, default=LOCAL)
@@ -54,6 +55,8 @@ def main(args):
         print(root)
         return
     shots = load_shots(root)
+    if args.edit:
+        shots = apply_edit(root, shots, args.edit)
     if args.command == "library":
         for file, uses in inventory(root, shots):
             print(file, "  ", ", ".join(f"#{i:02}" for i in uses) or "未採用")

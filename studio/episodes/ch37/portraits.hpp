@@ -239,7 +239,7 @@ void contact(C* c, Desk& d, int n) {
     d.now.draw(c);
     double lean = 0, low = 0;
     if (n < 116) {
-        inspect(c, d, n + 840, 0);
+        inspect(c, d, n + 840, 0, true);
     } else {
         int lookDown = 0;
         if (n >= 191)

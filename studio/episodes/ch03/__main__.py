@@ -28,7 +28,9 @@ def segments(first=0, end=FRAMES):
             yield renderer, source + max(first, a) - a, source + min(end, b) - a
 
 
-def render(output: Path, root=DEFAULT_PROJECT, first=0, end=FRAMES):
+def render(output: Path, root=DEFAULT_PROJECT, first=0, end=FRAMES, *, take="steady"):
+    if take not in ("original", "steady"):
+        raise ValueError("不明な演技指定です")
     root = root.resolve()
     project = root / "shorts/ch03"
     work = root / ".build/ch03"
@@ -120,10 +122,17 @@ def render(output: Path, root=DEFAULT_PROJECT, first=0, end=FRAMES):
                         if name == "stage"
                         else (project, session / "speech.tsv")
                     )
+                    command = [binaries[name], str(a), str(b), track]
+                    settings = env.copy()
+                    if name == "rain" and take == "steady":
+                        command.append(take)
+                        settings["STUDIO_TEETH"] = str(
+                            project / "acting" / take / "teeth.tsv"
+                        )
                     sp.run(
-                        [binaries[name], str(a), str(b), track],
+                        command,
                         cwd=base,
-                        env=env,
+                        env=settings,
                         stdout=encoder.stdin,
                         check=True,
                     )
@@ -152,5 +161,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--first", type=int, default=0)
     parser.add_argument("--end", type=int, default=FRAMES)
+    parser.add_argument("--take", choices=("original", "steady"), default="steady")
     args = parser.parse_args()
-    render(args.output, first=args.first, end=args.end)
+    render(args.output, first=args.first, end=args.end, take=args.take)

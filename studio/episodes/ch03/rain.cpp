@@ -1,6 +1,7 @@
 #include "native/actors/portrait.hpp"
 #include <random>
 #include <memory>
+#include <optional>
 
 using namespace studio;
 
@@ -12,10 +13,12 @@ struct Shot {
     Camera lens;
     std::unique_ptr<UpperBody> body;
     std::unique_ptr<EyeAction> action;
+    std::unique_ptr<Neck> neck;
+    std::unique_ptr<Track<1>> tilt;
 };
-std::vector<Shot> readEdit() {
+std::vector<Shot> readEdit(bool fixed) {
     std::vector<Shot> edit;
-    std::ifstream input("cuts.tsv");
+    std::ifstream input(fixed ? "acting/steady/cuts.tsv" : "cuts.tsv");
     std::string row;
     while (std::getline(input, row)) {
         if (row.empty() || row[0] == '#')
@@ -28,11 +31,14 @@ std::vector<Shot> readEdit() {
             first >= last || (!edit.empty() && edit.back().last != first))
             throw std::runtime_error("Invalid cut: " + row);
         bool wide = pose == "stage";
+        bool lock = fixed && !wide;
         string path = "acting/" + name;
         edit.push_back({first, last, name, pose, x, y, size, bx, by, zoom,
                         Camera("acting/" + lens + ".camera"),
-                        wide ? nullptr : std::make_unique<UpperBody>(path + ".body"),
-                        wide ? nullptr : std::make_unique<EyeAction>(path + ".eyes")});
+                        wide || lock ? nullptr : std::make_unique<UpperBody>(path + ".body"),
+                        wide ? nullptr : std::make_unique<EyeAction>(path + ".eyes"),
+                        lock ? std::make_unique<Neck>("acting/neck/" + pose + ".tsv") : nullptr,
+                        lock ? std::make_unique<Track<1>>("acting/steady/" + name + ".tilt") : nullptr});
     }
     if (edit.empty())
         throw std::runtime_error("Empty cut list");
@@ -114,7 +120,7 @@ void company(C* c, const Cel& ren, const ExposureSheet& motion, int frame, doubl
     }
 }
 
-void shoot(int begin, int end) {
+void shoot(int begin, int end, bool fixed) {
     Art half("art/half.png"), shut("art/shut.png");
     Art city("art/world.png"), faces("art/faces.png"), companyArt("art/company.png"),
         reactions("art/reactions.png"), rise("art/rise.png"), turn("art/turn.png"), bow("art/bow.png");
@@ -123,9 +129,16 @@ void shoot(int begin, int end) {
         {"reactions", reactions.s}, {"rise", rise.s}, {"turn", turn.s},   {"bow", bow.s}};
     Cel world(city.s, 0, 0, city.w, city.h), softWorld = world.defocus(8);
     Cel ren(companyArt.s, 0, 0, 617, 620);
-    auto cast = readPortraits("heads.tsv", sheets);
+    std::optional<Art> squint, smile;
+    if (fixed) {
+        squint.emplace("art/squint.png");
+        smile.emplace("art/smile.png");
+        sheets.emplace("squint", squint->s);
+        sheets.emplace("smile", smile->s);
+    }
+    auto cast = readPortraits(fixed ? "acting/steady/heads.tsv" : "heads.tsv", sheets);
     ExposureSheet motion("dance.tsv", sheets);
-    auto edit = readEdit();
+    auto edit = readEdit(fixed);
     std::mt19937 gen(301);
     std::uniform_real_distribution<double> uniform(0, 1);
     for (int i = 0; i < 1190; i++)
@@ -149,12 +162,15 @@ void shoot(int begin, int end) {
                     company(c, ren, motion, frame, t);
                 else {
                     const auto& face = cast.at(shot.pose);
-                    auto body = shot.body->at(f);
+                    auto body = shot.body ? shot.body->at(f) : Posture{};
                     auto eyes = shot.action->at(f);
                     auto reaction = shot.action->reaction(f);
                     Layer actor(c);
                     body.place(c, shot.x, shot.y, shot.size, face.mx, face.my);
-                    face.perform(c, body, eyes, reaction, lines.at(frame));
+                    std::optional<HeadTilt> head;
+                    if (shot.neck)
+                        head.emplace(*shot.neck, shot.tilt->sample(f)[0]);
+                    face.perform(c, body, eyes, reaction, lines.at(frame), head ? &*head : nullptr);
                 }
             }
             border(c);
@@ -171,11 +187,11 @@ void shoot(int begin, int end) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc != 4)
+    if (argc != 4 && (argc != 5 || string(argv[4]) != "steady"))
         return 1;
     try {
         readScore(argv[3]);
-        shoot(std::stoi(argv[1]), std::stoi(argv[2]));
+        shoot(std::stoi(argv[1]), std::stoi(argv[2]), argc == 5);
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n";
         return 2;

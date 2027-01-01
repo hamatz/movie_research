@@ -2,6 +2,7 @@
 #include "native/actors/gesture.hpp"
 #include "native/actors/hand.hpp"
 #include "native/actors/look.hpp"
+#include "native/actors/neck.hpp"
 #include "native/actors/posture.hpp"
 #include "native/actors/speech.hpp"
 #include "native/camera/lens.hpp"
@@ -23,6 +24,41 @@ template <typename Func> void mustReject(Func operation) {
 }
 
 int main() {
+    // A raised hand can be fixed higher than the collar. A detail on the
+    // skull and the lip drawing must follow the same pivot and scale.
+    {
+        std::ofstream("neck.tsv") << "12.5 14.5\n0 1 4\n6 1 4\n10 12 18\n";
+        studio::Neck neck("neck.tsv");
+        assert(near(neck.at(4).weight(6), 0));
+        assert(near(neck.at(12).weight(6), 1));
+        assert(near(neck.at(12).weight(15), .5));
+        std::ofstream("bad-neck.tsv") << "2 1\n0 4 3\n";
+        mustReject([] { studio::Neck("bad-neck.tsv").at(0); });
+        studio::Cel drawing(25, 25);
+        auto ink = cairo_create(drawing.get());
+        for (auto [x, y] : {std::pair{3, 7}, {12, 4}, {16, 20}}) {
+            cairo_rectangle(ink, x, y, 1, 1);
+            cairo_set_source_rgb(ink, 1, 1, 1);
+            cairo_fill(ink);
+        }
+        cairo_destroy(ink);
+        for (double degrees : {-6., 0., 6.}) {
+            studio::Cel result(25, 25);
+            auto ctx = cairo_create(result.get());
+            studio::HeadTilt tilt(neck, degrees);
+            tilt.paint(ctx, drawing);
+            tilt.place(ctx);
+            double x = 12.5, y = 4.5;
+            cairo_user_to_device(ctx, &x, &y);
+            cairo_destroy(ctx);
+            cairo_surface_flush(result.get());
+            auto p = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(result.get()));
+            assert(p[7 * 25 + 3] == 0xffffffffU);
+            assert(p[20 * 25 + 16] == 0xffffffffU);
+            assert((p[int(y) * 25 + int(x)] >> 24) > 192);
+            assert(int(x) == (degrees == 0 ? 12 : degrees < 0 ? 11 : 13));
+        }
+    }
     // The pivot moves across the sheet. Its projection on the floor must
     // stay at (5,6) even if the drawings have different margins.
     {

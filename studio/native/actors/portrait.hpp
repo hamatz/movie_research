@@ -1,6 +1,7 @@
 #pragma once
 #include "native/core/cel.hpp"
 #include "native/actors/look.hpp"
+#include "native/actors/neck.hpp"
 #include "native/actors/posture.hpp"
 #include "native/actors/speech.hpp"
 #include <cstring>
@@ -63,7 +64,7 @@ struct Portrait {
         cairo_surface_mark_dirty(neutral.get());
     }
 
-    void articulate(Cel& out, const Posture& post, const Sound& speech) const {
+    void articulate(Cel& out, const Posture& post, const Sound& speech, const HeadTilt* head) const {
         int w = out.w, h = out.h;
         auto p = pixels(out.get()), from = pixels(neutral.get());
         double turn = yaw * TAU / 360.;
@@ -73,6 +74,12 @@ struct Portrait {
         double angle = asin(clamp((distance + speech.jaw * r) / hypot(distance, depth), -1., 1.)) -
                        atan2(distance, depth);
         double cs = cos(angle), sn = sin(angle);
+        std::vector<Neck::Section> bounds;
+        if (head) {
+            bounds.reserve(w);
+            for (int x = 0; x < w; ++x)
+                bounds.push_back(head->joint().at(x + .5));
+        }
         for (int y = std::max(0, int(my - r)); y < h; y++) {
             double shoulder = ramp(y, chinY - 5, chinY + 135);
             double sx = post.shoulderX * shoulder, sy = post.shoulderY * shoulder;
@@ -85,6 +92,8 @@ struct Portrait {
                         std::min(1., std::abs(x - hingeX) / std::max(2 * r, std::abs(chinX - hingeX)));
                     double z = depth * (.61 + .39 * reach);
                     double amount = lower * ramp(std::abs(x - chinX), 5.1 * r, 1.45 * r);
+                    if (head)
+                        amount *= bounds[x].weight(y + .5);
                     dx = (z * (cs - 1) - (y - hingeY) * sn) * std::sin(turn) * amount;
                     dy = ((y - hingeY) * (cs - 1) + z * sn) * amount;
                 }
@@ -141,7 +150,8 @@ struct Portrait {
             cairo_destroy(c);
         }
     }
-    void perform(C* c, const Posture& post, const Look& look, const Reaction& face, Sound speech) const {
+    void perform(C* c, const Posture& post, const Look& look, const Reaction& face, Sound speech,
+                 const HeadTilt* head = nullptr) const {
         if (speech.cut != actor)
             speech = {speech.frame, actor, .92, 0, 0, 0, 0, 0, "-"};
         if (speech.gap < .01 && speech.key != "m" && face.part > 0) {
@@ -150,10 +160,15 @@ struct Portrait {
             speech.jaw = face.jaw;
         }
         Cel out(neutral.get(), 0, 0, neutral.w, neutral.h);
-        articulate(out, post, speech);
+        articulate(out, post, speech, head);
         for (auto& e : eyes)
             eye(out, e, look);
-        out.paint(c);
+        Layer skull(c);
+        if (head) {
+            head->paint(c, out);
+            head->place(c);
+        } else
+            out.paint(c);
         for (auto& e : eyes)
             soft(c, e.x, e.y + e.w * 1.24, e.w * 1.65, e.w * .60, 0xfb7262, face.cheek * .21);
         Layer local(c);

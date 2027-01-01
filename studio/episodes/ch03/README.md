@@ -8,10 +8,20 @@
 project=experiments/002/local/production
 python3 -m studio.episodes.ch03 "$project/renders/underpass.mp4"
 python3 -m studio.episodes.ch03 "$project/renders/turn.mp4" --first 238 --end 377
+python3 -m studio.episodes.ch03 "$project/renders/original.mp4" --take original
+python3 -m studio.episodes.ch03.compare "$project/renders/original.mp4" "$project/renders/underpass.mp4" "$project/renders/compare.mp4"
 python3 -m studio.episodes.ch03.echo "$project/renders/underpass.mp4" "$project/renders/v19/umikyu-37-v19.mp4" "$project/renders/echo.mp4"
 ```
 
-フレーム番号は0始まりで終端を含まない。全編は720コマ、24fps。字幕は全編だけに入り、初期表示はオフ。比較映像は両話から135コマずつを等速でつなぐ。台詞を外して雨音と波音だけにする。
+フレーム番号は0始まりで終端を含まない。全編は720コマ、24fps。字幕は全編だけに入り、初期表示はオフ。`compare` は第1版と第2版の377〜653コマを等速で左右に並べる。左右の切り出し位置は共通。ラベルには日本語フォントとFFmpegのdrawtextを使う。`echo` は第3話と第37話から135コマずつを等速でつなぎ、雨音と波音だけにする。
+
+## アップで体幹を固定する
+
+標準の `--take steady` は第2版。第1版の全身を動かす演技は `--take original` で呼び出せる。引きの画と回想の描画は共通。
+
+- 第2版のカット割り、顔の登録、歯列は `acting/steady/{cuts,heads,teeth}.tsv` を使う。目とカメラは元の演技名で共用できる。蓮の笑いには一続きの `grin.eyes` を割り当て、顔の角度と歯の位置を同じ絵に合わせている。
+- [首の支点](../../native/actors/neck.hpp)は顔の原画ごとに `acting/neck/<pose>.tsv` で指定する。先頭行は原画内の支点 X、Y。以降は X、頭と一緒に回る範囲の下端 Y、体幹を固定する範囲の上端 Y。X は 0 から昇順で、下端の数値を固定開始の数値より小さくする。首に当てた手やフードの位置では固定範囲を引き上げる。
+- 傾きは `acting/steady/<beat>.tilt` の2列で指定する。カット内のコマ番号と角度で、0度が原画、正が時計回り。首の範囲で回転量が滑らかにゼロになる。唇と上の歯は頭の回転と同じ支点に乗る。カメラは独立しているため、完全に止めるときは倍率と支点を一行だけにする。
 
 ## 素材と変更箇所
 

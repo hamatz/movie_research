@@ -1,10 +1,8 @@
 """Edit the two cast recordings, synchronise lips and mix the rain in stereo."""
 
-import json
 from pathlib import Path
 
-from studio.phonation import Guide, performance
-from studio.voice import Voice
+from studio.dialogue import dialogue
 
 from . import FPS, FRAMES
 
@@ -82,41 +80,8 @@ def score(project: Path, work: Path):
 
     from studio import mix as s
 
-    room = s.Room(FRAMES / FPS)
     root = project.parents[1]
-    voice = Voice(
-        **json.loads((project.parents[1] / "ren/voices/youth.json").read_text())
-    )
-    captions = []
-    guides = []
-    for i, line in enumerate(json.loads((project / "dialogue.json").read_text()), 1):
-        on, role, name, take, a, b, gain, speed, text, phonemes = line
-        pitch = 0.956
-        if role == "ren":
-            take, a, pitch = voice.apply(
-                name, take, a, b, 0.80 if name == "name" else 0.82
-            )
-        directory = (
-            root / role / "voices" if name in ("name", "yes") else project / "voice"
-        )
-        room.speak(
-            on, role, directory / f"{name}_{take:03d}.wav", a, b, gain, pitch, speed
-        )
-        stop = on + (b - a) / speed
-        captions.append(f"{i}\n{s.stamp(on)} --> {s.stamp(stop)}\n{text}\n\n")
-        keys = {
-            round((on + float(k) / speed) * FPS): key
-            for k, key in (p.split("/") for p in phonemes.split())
-        }
-        guides.append(
-            Guide(int(role == "ren"), round(on * FPS), round(stop * FPS), keys)
-        )
-    rms = np.sqrt(np.mean(room.mouthed.reshape(FRAMES, -1, 2) ** 2, axis=1))
-    rows = ["frame actor width gap jaw round teeth tongue key"]
-    for n, role, *params, key in performance(rms, guides):
-        rows.append(f"{n} {role} " + " ".join(f"{v:.6f}" for v in params) + " " + key)
-    (work / "speech.tsv").write_text("\n".join(rows) + "\n")
-    (work / "captions.srt").write_text("".join(captions))
+    room = dialogue(project, work, FRAMES, FPS, library=("name", "yes"))
     mix = underpass(root / "sound", room) + room.reflections + room.dry
     mix[-s.ix(0.34) :] *= np.cos(np.linspace(0, np.pi / 2, s.ix(0.34)))[:, None] ** 2
     mix *= min(1, s.db(-1.5) / np.max(np.abs(mix)))

@@ -5,6 +5,7 @@
 #include "native/actors/neck.hpp"
 #include "native/actors/posture.hpp"
 #include "native/actors/speech.hpp"
+#include "native/actors/tears.hpp"
 #include "native/camera/lens.hpp"
 #include "native/core/cel.hpp"
 #include <cassert>
@@ -24,6 +25,45 @@ template <typename Func> void mustReject(Func operation) {
 }
 
 int main() {
+    // A tear stays pinned at the lash until it spills. Only the lower
+    // part of the registered path follows the jaw. Detachment is a
+    // ballistic event in an upright reference frame, including when
+    // rendering a short extract starting after release.
+    {
+        using namespace studio::tears;
+        studio::tears::Cue q{2, 6, 16, 20, 2.};
+        q.validate();
+        mustReject([] { studio::tears::Cue{0, 1, 1, 3, 1}.validate(); });
+        mustReject([] { studio::tears::Cue{0, 1, 2, 3, 0}.validate(); });
+        assert(near(q.progress(4), 0.) && near(q.progress(16), 1.));
+        for (int n = q.spill; n < q.chin; ++n)
+            assert(q.progress(n) < q.progress(n + 1));
+        Path path{{Point{12, 4}, {12, 7}, {11, 10}, {11, 12}, {11, 15}, {12, 20}, {12, 22}}};
+        auto lash = path.at(0, {2, 5});
+        auto chin = path.at(1, {2, 5});
+        assert(near(lash.x, 12) && near(lash.y, 4));
+        assert(near(chin.x, 14) && near(chin.y, 27));
+        auto a = airborne(chin, .04, 3000, 12);
+        auto b = airborne(chin, .08, 3000, 12);
+        assert(near(b.x - chin.x, 2 * (a.x - chin.x)));
+        assert(near(b.y - chin.y, 4 * (a.y - chin.y)));
+        studio::Cel surface(64, 64);
+        auto c = cairo_create(surface.get());
+        int origin = -1;
+        auto jaw = [](int) { return Point{1, 2}; };
+        auto place = [&](int n) {
+            origin = n;
+            cairo_translate(c, 2, 3);
+            cairo_rotate(c, n * .001);
+        };
+        draw(c, path, q, q.release + 1, jaw, place, 3000, 12);
+        assert(origin == q.release);
+        double x = 0, y = 0;
+        cairo_user_to_device(c, &x, &y);
+        assert(near(x, 0) && near(y, 0));
+        assert(cairo_status(c) == CAIRO_STATUS_SUCCESS);
+        cairo_destroy(c);
+    }
     // A raised hand can be fixed higher than the collar. A detail on the
     // skull and the lip drawing must follow the same pivot and scale.
     {

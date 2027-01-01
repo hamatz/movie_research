@@ -1,6 +1,8 @@
 """Test the animation and cue logic without unreleased art or audio."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from studio.episodes.ch03 import FRAMES, REPLY_START, SIGN_END
 from studio.episodes.ch03.__main__ import segments
@@ -72,3 +74,46 @@ class MouthTests(unittest.TestCase):
         for role, keys in ((0, {}), (0, {3: "x"}), (1, {6: "o"}), (2, {3: "o"})):
             with self.assertRaises(ValueError):
                 Guide(role, 3, 6, keys)
+
+
+class CoastTests(unittest.TestCase):
+    def test_coast_time_and_bad_ranges(self):
+        from studio.episodes import ch09
+        from studio.episodes.ch09.__main__ import render
+
+        self.assertEqual(ch09.FPS, 24)
+        self.assertEqual(ch09.FRAMES / ch09.FPS, 30)
+        with self.assertRaises(ValueError):
+            render(Path("invalid.mp4"), first=22, end=22)
+        with self.assertRaises(ValueError):
+            render(Path("invalid.mp4"), end=ch09.FRAMES + 1)
+        with self.assertRaises(ValueError):
+            render(Path("invalid.mov"))
+
+    def test_study_is_twelve_seconds_at_source_speed(self):
+        from studio.episodes.ch09 import FPS, FRAMES, STUDY
+        from studio.episodes.ch09.__main__ import render
+
+        ids = [i for a, b in STUDY for i in range(a, b)]
+        self.assertEqual(len(ids), 12 * FPS)
+        self.assertEqual(ids, sorted(set(ids)))
+        self.assertTrue(0 <= ids[0] < ids[-1] < FRAMES)
+        with self.assertRaises(ValueError):
+            render(Path("invalid.mp4"), first=20, silent=True)
+
+    def test_recording_does_not_overwrite_either_candidate(self):
+        from studio.episodes.ch09.record import record
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = root / "shorts/ch09"
+            voice = project / "voice"
+            voice.mkdir(parents=True)
+            (project / "record.json").write_text('{"test":["aoi",1,"test",""]}')
+            saved = voice / "test_001.wav"
+            saved.write_bytes(b"first")
+            with self.assertRaises(FileExistsError):
+                record(root, [])
+            (voice / "test_002.wav").write_bytes(b"second")
+            record(root, ["test"])
+            self.assertEqual(saved.read_bytes(), b"first")

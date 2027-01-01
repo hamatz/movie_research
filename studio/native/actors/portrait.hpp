@@ -42,22 +42,25 @@ struct Portrait {
         auto clean = Cel(neutral.get(), 0, 0, w, h);
         auto from = pixels(clean.get());
         double sn = sin(tilt), cs = cos(tilt);
+        // Large close-ups can carry a painted highlight below the resting
+        // line. Sample beyond it so it cannot bleed through the open mouth.
+        double lower = std::min(std::max(13., r * .42), h - my - 1.);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 double u = (x - mx) * cs + (y - my) * sn, v = (y - my) * cs - (x - mx) * sn;
-                double alpha =
-                    ramp(std::abs(u), paintedWidth + 4, paintedWidth + .3) * ramp(std::abs(v), 12.5, 8.);
+                double alpha = ramp(std::abs(u), paintedWidth + 4, paintedWidth + .3) *
+                               ramp(std::abs(v) * (v > 0 ? 13. / lower : 1.), 12.5, 8.);
                 auto out = p + 4 * (y * w + x);
                 if (alpha <= 0 || out[3] < 250)
                     continue;
                 unsigned char a[4], b[4];
                 sample(a, from, w, h, mx + cs * u + sn * 12, my + sn * u - cs * 12);
-                sample(b, from, w, h, mx + cs * u - sn * 13, my + sn * u + cs * 13);
+                sample(b, from, w, h, mx + cs * u - sn * lower, my + sn * u + cs * lower);
                 if (a[3] < 251 || a[0] < 60)
                     std::memcpy(a, from + 4 * (w * int(my - 11) + int(mx)), 4);
                 if (b[3] < 251 || b[0] < 60)
-                    std::memcpy(b, from + 4 * (w * int(my + 13) + int(mx - 4)), 4);
-                double t = sat((v + 12) / 25);
+                    std::memcpy(b, from + 4 * (w * int(my + lower) + int(mx - 4)), 4);
+                double t = sat((v + 12) / (12 + lower));
                 for (int i = 0; i < 3; i++)
                     out[i] = std::lerp(out[i], std::lerp(a[i], b[i], t), alpha);
             }
@@ -150,8 +153,7 @@ struct Portrait {
             cairo_destroy(c);
         }
     }
-    void perform(C* c, const Posture& post, const Look& look, const Reaction& face, Sound speech,
-                 const HeadTilt* head = nullptr) const {
+    Sound delivery(const Reaction& face, Sound speech) const {
         if (speech.cut != actor)
             speech = {speech.frame, actor, .92, 0, 0, 0, 0, 0, "-"};
         if (speech.gap < .01 && speech.key != "m" && face.part > 0) {
@@ -159,6 +161,12 @@ struct Portrait {
             speech.gap = face.part;
             speech.jaw = face.jaw;
         }
+        return speech;
+    }
+
+    void perform(C* c, const Posture& post, const Look& look, const Reaction& face, Sound speech,
+                 const HeadTilt* head = nullptr) const {
+        speech = delivery(face, speech);
         Cel out(neutral.get(), 0, 0, neutral.w, neutral.h);
         articulate(out, post, speech, head);
         for (auto& e : eyes)

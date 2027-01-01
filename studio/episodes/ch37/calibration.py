@@ -9,6 +9,8 @@ SOCKETS = [
     [[808.6, 331.0, 0.17], [1156.9, 408.2, 0.19]],
     [[803.7, 340.0, 0.164], [1160.9, 405.4, 0.172]],
 ]
+# Dialogue portraits with an independent shoulder and head performance.
+REN_MOTION = {22, 29, 32}
 EYES = {15: "recognition", 19: "search", 23: "repeat"}
 # Local additive cues for the two lids, brow and pupil. A third time
 # other than -1 returns that cue to rest. Keep overlapping beats separate.

@@ -66,7 +66,9 @@ def draw(
     return digest.hexdigest()
 
 
-def encoder_args(root: Path, shots: list[Shot], output: Path):
+def encoder_args(
+    root: Path, shots: list[Shot], output: Path, sound: Path | None = None
+):
     full = shots[0].start == 0 and shots[-1].end == FRAMES
     start, length = shots[0].start, shots[-1].end - shots[0].start
     cmd = [
@@ -89,7 +91,7 @@ def encoder_args(root: Path, shots: list[Shot], output: Path):
     ]
     if not full:
         cmd += ["-ss", f"{start / FPS:.9f}", "-t", f"{length / FPS:.9f}"]
-    cmd += ["-i", root / "sound-text.mp4", "-map", "0:v", "-map", "1:a:0"]
+    cmd += ["-i", sound or root / "sound-text.mp4", "-map", "0:v", "-map", "1:a:0"]
     filters = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
     if full:
         filters = FADES + "," + filters
@@ -144,11 +146,11 @@ def new_file(output: Path):
 
 
 @contextmanager
-def encode(root: Path, shots: list[Shot], output: Path):
+def encode(root: Path, shots: list[Shot], output: Path, sound: Path | None = None):
     if output.suffix.lower() != ".mp4":
         raise ValueError("出力先の拡張子は .mp4 です")
     with new_file(output) as temp:
-        with sp.Popen(encoder_args(root, shots, temp), stdin=sp.PIPE) as proc:
+        with sp.Popen(encoder_args(root, shots, temp, sound), stdin=sp.PIPE) as proc:
             try:
                 yield proc.stdin
                 proc.stdin.close()

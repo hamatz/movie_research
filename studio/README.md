@@ -4,7 +4,7 @@
 
 ## まず試す
 
-リポジトリのルートから実行する。確認した環境は macOS、Python 3.11、Clang の C++20、Cairo 1.18、pkg-config、FFmpeg と ffprobe。Python は標準ライブラリのみ。初回とソースを変えたときは必要な描画プログラムを自動ビルドする。
+リポジトリのルートから実行する。確認した環境は macOS、Python 3.11、Clang の C++20、Cairo 1.18、pkg-config、FFmpeg と ffprobe。通常の描画と照合に必要な Python モジュールは標準ライブラリのみ。初回とソースを変えたときは必要な描画プログラムを自動ビルドする。
 
 ```sh
 project=experiments/002/local/production
@@ -45,6 +45,48 @@ python3 -m studio --edit v18 render "$project/renders/rebuild-v18.mp4"
 ```
 
 `--edit` を外すと元の第17版に戻る。第18版の差はローカルの `edits/v18.json` と `aoi/actions/almost.tsv` にある。第18版からさらに試すときは `python3 -m studio --edit v18 fork --shot 15 --gaze next` のように複製する。配布用の試写では第17版の変更箇所以外の圧縮済み映像を保持した。上のコマンドで全編を新規に書き出すと圧縮による差が生じ得る。
+
+### 第19版で上半身の動きと声を試す
+
+```sh
+python3 -m studio --edit v19 library
+python3 -m studio --edit v19 render "$project/renders/29-v19.mp4" --shot 29
+python3 -m studio --edit v19 fork --shot 29 --motion softer
+python3 -m studio --edit v19 render "$project/renders/29-softer.mp4" --shot 29 --motion softer
+python3 -m studio --edit v19 render "$project/renders/rebuild-v19.mp4" --reference "$project/renders/v19/reference.sha256"
+```
+
+素材側の `edits/v19.json` に `"29": {"motion": "surge"}` のように指定する。対応するのは蓮のカット22、29、32。ファイルは `ren/motions/名前.tsv`。各行の変化を[共通の上半身処理](native/actors/posture.hpp)で重ね、[蓮の輪郭とまぶた](cast/ren/posture.hpp)に合わせる。
+
+| 列 | 単位と意味 |
+| --- | --- |
+| 1〜3 | カット内の開始コマ、頂点、戻り。戻りが `-1` なら保持 |
+| 4〜7 | 頭の基準点の移動X・Y（画面のピクセル）、倍率の増減（.02 なら2%寄る）、回転（度） |
+| 8〜9 | 体が頭を追うときの肩の相対位置X・Y（原画のピクセル） |
+| 10 | 眉とまぶたの緊張。合計で−1〜1 |
+
+カットの中では頭の原画を保つ。歯列はその原画を登録した時点のものを使い、顎と口は台詞の時刻で動かす。カット32では `ren/release.tsv` が[握った指を開く時刻](cast/ren/release.hpp)を決める。この表はカット32の上半身テイク間で共有する。上半身を大きく動かしたら、袖や裾が画面内で切れないか、指が襟に接したままかをチェックする。
+
+編集指定のトップレベルに `"sound": "youth"` を置くと、試写と全編出力に `sound/youth.mp4` の音声と字幕を使う。指定を省くと従来の `sound-text.mp4` を使う。第19版を再生・再出力するときは録音時の環境は不要。
+
+#### 録音から声を再調整する場合
+
+[声の設定](voice.py)は素材側の `ren/voices/名前.json` を読む。`semitones` は元の加工設定に加える半音数。`takes` で録音名ごと、`cues` で「録音名@元の読み出し開始秒」ごとに上書きする。録音番号 `take` と読み出し開始秒 `start` は別テイクを試すときだけ指定する。元の再生速度、開始時刻、残響を維持する。別テイクでは発音時刻と長さを耳と映像で再確認する。
+
+この工程だけは [第37話の録音時の編集](episodes/ch37/remix.py)を再実行するため、元の `experiments/002/local/` の録音・組み立て用スクリプト・波音と NumPy、SciPy が必要。追加の音声モデルは使わない。以下は新しい出力名で試す例。
+
+```sh
+python3 -m studio.episodes.ch37.remix "$project/ren/voices/youth.json" "$project/sound/test.mp4"
+python3 -m studio.episodes.ch37.remix "$project/ren/voices/youth.json" "$project/sound/test.wav"
+```
+
+#### 本編から短編の構成を試す
+
+[短編の編集](short.py)には NumPy と本編に同期した48kHz・16ビットのステレオWAVを使う。素材側の `shorts/name.json` は第19版を使う30秒の例。各 `cuts` 行は、本編の開始コマ、終了コマ（含めない）、音のつなぎの片側サンプル数。つなぎでは前後の環境音を同じ長さだけ重ねる。台詞を巻き込まないよう余白を確認する。`black` は最後に置く黒のコマ数で、その分だけ音も延ばす。短編に本編の字幕は付けない。
+
+```sh
+python3 -m studio.short "$project/renders/v19/umikyu-37-v19.mp4" "$project/sound/youth.wav" "$project/shorts/name.json" "$project/renders/rebuild-30.mp4"
+```
 
 ### 無言の反応を加える
 

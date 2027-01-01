@@ -1,4 +1,5 @@
 #pragma once
+#include "posture.hpp"
 // Two portrait sheets use the same jaw projection and lip brush. Only
 // calibration of the hinge, silhouette and sampling points changes.
 namespace ren {
@@ -18,7 +19,7 @@ inline Hinge declaration(int k) {
     return {x.at(k - 1), y.at(k - 1), tips.at(k - 1), 128., .19, .96, 1.63, 1.147};
 }
 template <class Portrait>
-void articulate(C* c, Portrait& art, int k, Mark m, const Vowel& key, Hinge hinge) {
+void articulate(C* c, Portrait& art, int k, Mark m, const Vowel& key, Hinge hinge, Acting acting = {}) {
     double px = hinge.x, py = hinge.y, h = hinge.tip - py;
     double depth = hinge.depth, drop = (key.jaw - hinge.rest) * m.w * hinge.scale;
     double theta = asin((h + drop) / hypot(h, depth)) - atan2(h, depth);
@@ -58,6 +59,7 @@ void articulate(C* c, Portrait& art, int k, Mark m, const Vowel& key, Hinge hing
                     dx = x + jaw * .54 * ((dy - py) * sn + z * (1 - cs));
                     dy = y - jaw * (z * sn - (dy - py) * (1 - cs));
                 }
+            acting.sample(k, dx, dy);
             auto [p, alpha] = sample(dx, dy);
             double ex = (dx + .5 - m.x) / m.w, ey = (dy + .5 - m.y) / m.w;
             double region = ex * ex / (1.34 * 1.34) + ey * ey / (.71 * .71);
@@ -87,7 +89,7 @@ void articulate(C* c, Portrait& art, int k, Mark m, const Vowel& key, Hinge hing
     cairo_translate(c, m.x, m.y);
     cairo_rotate(c, m.ang);
     cairo_scale(c, m.w, m.w);
-    voice(c, key);
+    voice(c, key, acting.drawing);
     cairo_restore(c);
 }
 

@@ -2,6 +2,7 @@
 #include "native/actors/gesture.hpp"
 #include "native/actors/hand.hpp"
 #include "native/actors/look.hpp"
+#include "native/actors/posture.hpp"
 #include "native/actors/speech.hpp"
 #include "native/camera/lens.hpp"
 #include <cassert>
@@ -69,9 +70,29 @@ int main() {
     });
     assert(position(7, 8) == background);
     mustReject([&] { studio::Lens{0, 0, 0}.apply(c); });
+    // Rotation and scale must preserve the attachment point regardless of
+    // the shoulder lag. Local time can differ from the mouth's exposure.
+    std::ofstream("actor.tsv") << "0 6 -1 8 4 .06 -3 0 0 .5\n4 8 12 0 0 0 0 -4 1 0\n";
+    studio::UpperBody action("actor.tsv");
+    assert(near(action.at(3).shoulderX, 0) && near(action.at(6).shoulderX, -2));
+    assert(near(action.at(20).effort, .5));
+    {
+        studio::Layer actor(c);
+        auto body = action.at(6);
+        body.place(c, 5, 6, 2, 100, 90);
+        auto [x, y] = position(100, 90);
+        assert(near(x, 17) && near(y, 12));
+    }
+    assert(position(7, 8) == background);
+    for (const auto* cue : {"0 0 -1 0 0 -1 0 0 0 0\n", "0 0 -1 0 0 0 0 0 0 1.1\n"}) {
+        std::ofstream("invalid.tsv") << cue;
+        mustReject([] { studio::UpperBody("invalid.tsv").at(0); });
+    }
     // Registration follows the head before a jaw or lip transform.
     std::ofstream("teeth.tsv") << "0 2 1 .4 33 -.02 0\n";
     setenv("STUDIO_TEETH", "teeth.tsv", 1);
+    arch::Maxilla held(c, 17, 1);
+    assert(held.n == 17 && held.k.first == 0);
     arch::Maxilla teeth(c, 0);
     cairo_translate(c, 2, 5);
     assert(near(teeth.head.xx, 1.5) && near(teeth.head.x0, -2.5));

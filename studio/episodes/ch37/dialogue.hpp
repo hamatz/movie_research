@@ -1,5 +1,6 @@
 #pragma once
 #include "cast/ren/dialogue.hpp"
+#include "cast/ren/release.hpp"
 void floating(C* c, double t, int j, double strength) {
     cairo_save(c);
     cairo_scale(c, W / F, W / F);
@@ -34,14 +35,28 @@ void reverse(C* c, Key b, Board& sheet, Art& back, int n, double q) {
     back.draw(c);
     cairo_restore(c);
     glints(c, n, aoi);
+    ren::Acting acting;
+    if (name && std::getenv("STUDIO_MOTION")) {
+        // The hand has its own joints over the clean shirt on drawing 9.
+        b.k = n < 2040 ? 6 : 9;
+        acting.drawing = n < 2040 ? 1424 : 2105;
+        acting.body = direction::posture(n);
+    }
     auto m = sheet.marks.at(b.k);
     {
         studio::Layer actor(c);
         // A breath displaces the drawing and its paint together. Shoulders stay
         // in the field even when the camera pulls away from a speaking face.
         double pulse = 1.28 * sin(t * 3.47 + .2) + .33 * sin(t * 5.);
-        cairo_translate(c, b.x, b.y + pulse);
-        cairo_scale(c, b.z, b.z);
+        if (acting.drawing >= 0) {
+            if (n < 2040)
+                acting.body.place(c, 514, 376, 2.27, m.x, m.y);
+            else
+                acting.body.place(c, 536, 347, 2.185, m.x, m.y);
+        } else {
+            cairo_translate(c, b.x, b.y + pulse);
+            cairo_scale(c, b.z, b.z);
+        }
         if (aoi)
             cairo_push_group(c);
         cairo_save(c);
@@ -53,7 +68,9 @@ void reverse(C* c, Key b, Board& sheet, Art& back, int n, double q) {
                 exit(17);
             ren::articulate(c, sheet, b.k, m,
                             {n, qn.width, qn.gap, qn.jaw, qn.round, qn.teeth, qn.tongue, qn.key},
-                            ren::name(b.k));
+                            ren::name(b.k), acting);
+            if (acting.drawing >= 0 && n >= 2040)
+                ren::release(c, sheet.art.s, direction::frame(n), acting.body);
         } else {
             cairo_set_source_surface(c, sheet.art.s, -((b.k - 1) % 3) * 418, -((b.k - 1) / 3) * 418);
             cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_BILINEAR);

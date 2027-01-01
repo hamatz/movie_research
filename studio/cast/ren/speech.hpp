@@ -27,8 +27,8 @@ struct Line {
             exit(24);
     }
 };
-void voice(C* c, const Vowel& key) {
-    arch::Maxilla row(c, key.n);
+void voice(C* c, const Vowel& key, int drawing = -1) {
+    arch::Maxilla row(c, key.n, drawing);
     double w = key.width, g = key.gap, j = key.jaw, o = key.round;
     double loud = ramp(g, .15, 1), part = ramp(g, 0, .13);
     double top = -.267 * g - .045 - .022 * j;

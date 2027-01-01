@@ -50,8 +50,9 @@ struct Maxilla {
     Key k;
     cairo_matrix_t head;
     double s, yaw;
-    Maxilla(cairo_t* c, int frame)
-        : n(frame), k(locate(n)), s(k.angle > 0 ? 1. : -1.), yaw(std::abs(k.angle) * .01745329251994) {
+    Maxilla(cairo_t* c, int frame, int drawing = -1)
+        : n(frame), k(locate(drawing < 0 ? n : drawing)), s(k.angle > 0 ? 1. : -1.),
+          yaw(std::abs(k.angle) * .01745329251994) {
         cairo_get_matrix(c, &head);
     }
     // The projection centre belongs to the head, independent of lip rounding.

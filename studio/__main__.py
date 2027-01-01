@@ -10,7 +10,7 @@ from .build import build
 from .episodes.ch37.approved import APPROVED
 from .episodes.ch37.edit import renderer
 from .library import fork_take, inventory
-from .project import DEFAULT_PROJECT, LOCAL, apply_edit, load_shots, select
+from .project import DEFAULT_PROJECT, LOCAL, load_shots, select, timeline
 from .render import draw, encode, new_file, read_reference
 
 
@@ -29,6 +29,7 @@ def parser():
     fork.add_argument("--shot", type=int, required=True)
     variant = fork.add_mutually_exclusive_group(required=True)
     variant.add_argument("--gaze", help="新しい目の演技名")
+    variant.add_argument("--motion", help="新しい上半身の演技名")
     variant.add_argument("--camera", help="新しいカメラ名")
     commands.add_parser("build", help="描画プログラムをビルドする")
     record = commands.add_parser(
@@ -38,6 +39,7 @@ def parser():
     render = commands.add_parser("render", help="全編または1カットを書き出す")
     render.add_argument("output", type=Path)
     render.add_argument("--gaze", help="同じ人物の視線やまぶたの演技名")
+    render.add_argument("--motion", help="上半身の演技名")
     render.add_argument("--camera", help="カメラの動きの名前")
     check = commands.add_parser("check", help="全編または1カットを圧縮前に照合する")
     for cmd in [render, check]:
@@ -55,26 +57,35 @@ def main(args):
         print(root)
         return
     shots = load_shots(root)
+    sound = None
     if args.edit:
-        shots = apply_edit(root, shots, args.edit)
+        shots, sound = timeline(root, shots, args.edit)
     if args.command == "library":
         for file, uses in inventory(root, shots):
             print(file, "  ", ", ".join(f"#{i:02}" for i in uses) or "未採用")
         return
     if args.command == "fork":
         (shot,) = select(shots, args.shot)
-        print(fork_take(root, shot, gaze=args.gaze, camera=args.camera))
+        print(
+            fork_take(
+                root, shot, gaze=args.gaze, camera=args.camera, motion=args.motion
+            )
+        )
         return
     if args.command == "list":
         for shot in shots:
             print(
                 f"{shot.id:02}  [{shot.start:4},{shot.end:4})  {shot.label}"
-                f"  {shot.gaze or '-'}  {shot.camera or '-'}"
+                f"  {shot.gaze or '-'}  {shot.camera or '-'}  {shot.motion or '-'}"
             )
         return
     if args.command in ("check", "render"):
         shots = select(
-            shots, args.shot, getattr(args, "gaze", None), getattr(args, "camera", None)
+            shots,
+            args.shot,
+            getattr(args, "gaze", None),
+            getattr(args, "camera", None),
+            getattr(args, "motion", None),
         )
     reference = getattr(args, "reference", None)
     original = args.command == "check" and not reference
@@ -89,7 +100,9 @@ def main(args):
     with ExitStack() as stack:
         pipe = record = None
         if args.command == "render":
-            pipe = stack.enter_context(encode(root, shots, args.output.resolve()))
+            pipe = stack.enter_context(
+                encode(root, shots, args.output.resolve(), sound)
+            )
         if args.command == "record":
             temp = stack.enter_context(new_file(args.output.resolve()))
             record = stack.enter_context(temp.open("x"))

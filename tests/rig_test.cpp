@@ -5,6 +5,7 @@
 #include "native/actors/posture.hpp"
 #include "native/actors/speech.hpp"
 #include "native/camera/lens.hpp"
+#include "native/core/cel.hpp"
 #include <cassert>
 
 static bool near(double a, double b) {
@@ -22,6 +23,33 @@ template <typename Func> void mustReject(Func operation) {
 }
 
 int main() {
+    // The pivot moves across the sheet. Its projection on the floor must
+    // stay at (5,6) even if the drawings have different margins.
+    {
+        studio::Cel paper(16, 8), screen(12, 12);
+        auto paint = cairo_create(paper.get());
+        for (int x : {1, 13}) {
+            cairo_set_source_rgb(paint, x == 1, 0, x == 13);
+            cairo_rectangle(paint, x, 4, 1, 1);
+            cairo_fill(paint);
+        }
+        cairo_destroy(paint);
+        std::ofstream("steps.tsv") << "0 sheet 0 0 8 8 1 4 5 6 1\n"
+                                   << "3 sheet 8 0 8 8 13 4 5 6 1\n";
+        studio::ExposureSheet steps("steps.tsv", {{"sheet", paper.get()}});
+        for (int n : {0, 2, 3, 9}) {
+            auto ctx = cairo_create(screen.get());
+            cairo_set_operator(ctx, CAIRO_OPERATOR_SOURCE);
+            steps.draw(ctx, n);
+            cairo_destroy(ctx);
+            cairo_surface_flush(screen.get());
+            auto p = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(screen.get()));
+            for (int k = 0; k < 144; ++k)
+                assert(p[k] == (k == 77 ? (n < 3 ? 0xffff0000U : 0xff0000ffU) : 0U));
+        }
+        std::ofstream("bad-pivot.tsv") << "0 sheet 0 0 8 8 13 4 5 6 1\n";
+        mustReject([&] { studio::ExposureSheet bad("bad-pivot.tsv", {{"sheet", paper.get()}}); });
+    }
     // Relative time, subframe lag between the two eyes and holds outside the keys.
     std::ofstream("look.tsv") << "# synthetic\n0 0 0 0 0 1\n10 2 4 1 2 .5\n";
     studio::EyeAction look("look.tsv");

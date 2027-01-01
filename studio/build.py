@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 from .project import STUDIO
 
 
-def build(destination: Path, names: set[str]) -> dict[str, Path]:
+def build(
+    destination: Path, names: set[str], *, episode: str = "ch37"
+) -> dict[str, Path]:
     destination.mkdir(parents=True, exist_ok=True)
     compiler = os.environ.get("CXX", "clang++")
     flags = [compiler, "-std=c++20", "-O3", "-Wall", "-I", str(STUDIO)]
@@ -27,7 +29,7 @@ def build(destination: Path, names: set[str]) -> dict[str, Path]:
         base.update(path.read_bytes())
 
     def compile_one(name: str):
-        source = STUDIO / "episodes/ch37" / (name + ".cpp")
+        source = STUDIO / "episodes" / episode / (name + ".cpp")
         binary = destination / name
         stamp = destination / (name + ".build-id")
         key = base.copy()
